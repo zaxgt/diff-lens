@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Diff Lens · See what changed.</title>
+<style>
+*{box-sizing:border-box}body{--a:#b8ef97;margin:0;color:#f5f5f7;background:#101114;font:15px/1.5 system-ui,sans-serif}
+main{width:min(1160px,93%);margin:0 auto 32px}header,.row,footer{display:flex;align-items:center;justify-content:space-between;gap:12px}
+header{height:82px;border-bottom:1px solid #ffffff20}header strong{letter-spacing:-1px;font-size:23px}
+em{display:inline-block;width:17px;height:20px;background:var(--a);border-radius:60% 10%;margin:0 12px 0 3px;box-shadow:-5px 0 0 #ffffff60}
+a{color:inherit;text-decoration:none}a:hover{color:var(--a)}h1{font-size:clamp(26px,3.8vw,48px);letter-spacing:-.05em;line-height:1.04;margin:36px 0 27px}
+article{display:grid;grid-template-columns:minmax(0,1fr) 310px;gap:20px;align-items:start}
+section,aside{background:#1b1c21;border:1px solid #ffffff16;border-radius:20px;overflow:hidden}
+section{min-height:470px;display:grid;align-content:center;justify-items:center;padding:24px}
+aside{padding:22px;display:grid;gap:17px}small,footer,header a{color:#acafba;font-size:13px}footer{margin-top:20px}footer span{max-width:85%}
+button,input,textarea,select{font:inherit;color:inherit;accent-color:var(--a);min-width:0}button,select,input:not([type=range],[type=checkbox],[type=file]),textarea{background:#272931;border:1px solid #ffffff1e;border-radius:10px;padding:10px 12px}
+button{font-weight:600;cursor:pointer}button:hover,select:hover{border-color:var(--a)}button:active{transform:translateY(1px)}button:disabled{opacity:.42;cursor:default}
+.primary,button[aria-pressed=true]{background:var(--a);color:#111319}input,textarea,select{width:100%}input[type=checkbox]{width:auto}input[type=color]{height:47px}input[type=range]{margin:12px 0 0}label{font-size:14px;display:block}label>input:not([type=checkbox]),label>select{margin-top:7px}output{color:var(--a);float:right}
+.row>*{flex:1}canvas,svg{max-width:100%;height:auto;display:block}textarea{resize:vertical;min-height:95px;font:14px/1.55 monospace}#msg{overflow-wrap:anywhere}input[type=file]{font-size:13px}::file-selector-button{background:#373945;border:0;border-radius:7px;padding:10px;color:white;cursor:pointer;margin-right:10px}
+@media(max-width:760px){article{grid-template-columns:1fr}section{min-height:0;padding:14px}header{height:64px}h1{margin:22px 0}aside{padding:16px}footer{align-items:flex-start}}
+section{grid-template-columns:100%;align-content:start}#pair{display:grid;grid-template-columns:1fr 1fr;width:100%;gap:12px}#pair label{min-width:0}textarea{height:190px;background:#121318}#result{width:100%;font:14px/1.9 monospace;white-space:pre;overflow:auto;max-height:430px;margin-top:12px}.add{background:#163b2b;color:#9ef9c5}.del{background:#45232b;color:#ffafb4}.same{color:#999faf}#summary{color:var(--a)}@media(max-width:550px){#pair{grid-template-columns:1fr}textarea{height:105px}}
+</style>
+<main><header><strong><em></em>Diff Lens</strong><a href="https://github.com/zaxgt/diff-lens">Source ↗</a></header>
+<h1>See what changed.</h1>
+<article><section><div id="pair"><label>Original<textarea id="before" spellcheck="false">const release = {
+  name: "Signal",
+  version: 1,
+  debug: true
+}</textarea></label><label>Revised<textarea id="after" spellcheck="false">const release = {
+  name: "Signal",
+  version: 2,
+  channel: "stable",
+  debug: false
+}</textarea></label></div><div id="result"></div></section><aside><strong id="summary"></strong><label><input id="space" type="checkbox"> Ignore whitespace changes</label><label><input id="case" type="checkbox"> Ignore case</label><label><input id="only" type="checkbox"> Show changes only</label><div class="row"><button id="swap">⇄ Swap</button><button id="clear">Clear</button></div><button id="export" class="primary">Save comparison ↓</button><small role="status" id="msg"></small></aside></article>
+<footer><span>Paste up to 2,000 lines per side. The two number columns track the original and revised line positions.</span><a href="https://github.com/zaxgt">zaxgt ↗</a></footer></main>
+<script>
+'use strict'
+const $=id=>document.getElementById(id)
+const say=text=>$('msg').textContent=text
+function save(blob,ext){
+ const a=document.createElement('a')
+ a.href=URL.createObjectURL(blob);a.download='diff-lens.'+ext;a.click()
+ setTimeout(()=>URL.revokeObjectURL(a.href),30000)
+}
+function png(canvas){canvas.toBlob(blob=>blob?save(blob,'png'):say('Export failed. Try a smaller image.'))}
+
+let report=''
+function compare(){
+ const split=id=>$(id).value?$(id).value.split('\n'):[]
+ const a=split('before'),b=split('after'),n=a.length,m=b.length
+ $('result').replaceChildren()
+ $('export').disabled=true;$('summary').textContent=''
+ if(Math.max(n,m)>2000)return say('Use up to 2,000 lines per side.')
+ function norm(line){
+  if($('space').checked)line=line.trim().replace(/\s+/g,' ')
+  return $('case').checked?line.toLowerCase():line
+ }
+ const x=a.map(norm),y=b.map(norm)
+ // Longest common subsequence table, then reconstruct a shortest edit script.
+ const d=Array.from({length:n+1},()=>new Uint16Array(m+1))
+ for(let i=n-1;i>=0;i--)for(let j=m-1;j>=0;j--)
+  d[i][j]=x[i]===y[j]?1+d[i+1][j+1]:Math.max(d[i+1][j],d[i][j+1])
+ let i=0,j=0
+ const rows=[],frag=document.createDocumentFragment()
+ while(i<n||j<m){
+  let op,line,old='',next=''
+  if(i<n&&j<m&&x[i]===y[j]){
+   line=b[j];op=' ';old=++i;next=++j
+   if($('only').checked)continue
+  }else if(j===m||(i<n&&d[i+1][j]>=d[i][j+1])){
+   line=a[i];op='-';old=++i
+  }else{line=b[j];op='+';next=++j}
+  const row=document.createElement('div')
+  row.className=op==='+'?'add':op==='-'?'del':'same'
+  row.textContent=String(old).padStart(4)+' '+String(next).padStart(4)+'   '+op+' '+line
+  rows.push(op+' '+line);frag.append(row)
+ }
+ report=rows.join('\n')
+ $('result').append(frag);$('export').disabled=!rows.length
+ $('summary').textContent='+'+(m-d[0][0])+' added   /   −'+(n-d[0][0])+' removed'
+ say(m===n&&n===d[0][0]?'No differences with these settings.':d[0][0]+' matching lines')
+}
+$('swap').onclick=()=>{const t=$('before').value;$('before').value=$('after').value;$('after').value=t;compare()}
+$('clear').onclick=()=>{$('before').value=$('after').value='';compare();$('before').focus()}
+$('export').onclick=()=>save(new Blob([report],{type:'text/plain'}),'txt')
+document.oninput=compare
+compare()
+</script></html>
